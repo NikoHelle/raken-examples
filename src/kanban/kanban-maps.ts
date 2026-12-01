@@ -162,10 +162,11 @@ export function cardMatchesQuery(title: string, query: string): boolean {
 }
 
 /**
- * Builds this demo's `Board` view-model from the board recipe's three deriveds plus the `ui` namespace's
- * `query`/`selectedCard`: one {@link ColumnVM} per fixed column (in `COLUMNS` order), each card
- * annotated with an `exiting` flag (cross-referenced from `cardsExiting`) and a `matches` flag (title
- * vs. `query`, case-insensitive; empty query → every card matches). `query` defaults to `''` and
+ * Builds this demo's `Board` view-model from the board recipe's three derived values plus the
+ * derived `query` and `selectedCard`: one {@link ColumnVM} per fixed column (in `COLUMNS` order),
+ * each card annotated with an `exiting` flag (cross-referenced from `cardsExiting`) and a
+ * `matches` flag (title vs. `query`, case-insensitive; empty query → every card matches). `query`
+ * defaults to `''` and
  * `selectedCard` defaults to `null` so callers/tests that don't thread them through (pre-filter/
  * pre-drawer-increment call sites) keep seeing the pre-increment behavior (`matches: true` everywhere;
  * drawer closed).

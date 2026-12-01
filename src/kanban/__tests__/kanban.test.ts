@@ -291,6 +291,8 @@ describe('kanbanApp — Board view-model shape', () => {
     const state = t.ns<CardsState>('cards');
     expect(state?.items['card-1']).toBeTruthy();
     expect(state?.exiting).toEqual([]);
+    expect(kanbanMap).toHaveProperty('namespaces.cards', expect.any(Object));
+    expect(kanbanMap).toHaveProperty('namespaces.board', expect.any(Object));
     expect(verifyNodeMap(kanbanMap, t.root).ok).toBe(true);
     t.dispose();
   });
