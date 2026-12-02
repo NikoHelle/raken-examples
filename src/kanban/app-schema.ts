@@ -10,11 +10,11 @@
  * state/events/derived tools; `kanbanMap` (kanban-maps.ts) only mirrors their names so `.view(...)`
  * type-checks against them (recipes add tools outside the node map — see `@rakenjs/app`'s
  * `docs/AI-README.md` §"Typing a `.view` against a recipe's output"). No `.state(...)` call here: the
- * board recipe's own `stateTool` already seeds `{ items, exiting }` from `initial`.
+ * node has no primary state. The board recipe's data is the `ns.cards` namespace (`{ items, exiting }`,
+ * seeded from `initial`).
  *
- * Filter/search's `query` AND the drawer's `selectedId` both live in the SAME `ui` namespaced-state
- * tool (not the board's `stateTool` — a node allows only one regular `stateTool`) — see the
- * `UI_NAMESPACE` doc comment below for the full mechanism + why it was chosen over `composeRecipes`.
+ * Filter/search's `query` AND the drawer's `selectedId` both live in the `board` namespace of the
+ * `ui` namespaced-state tool — see the `UI_NAMESPACE` doc comment below.
  */
 import { createApp, actionShape, board, boardActions, namespacedStateTool, derivedTool, processorTool } from '@rakenjs/app';
 import { kanbanMap, boardViewModel, COLUMNS, INITIAL_CARDS } from './kanban-maps.js';
@@ -35,30 +35,10 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/**
- * Filter/search + detail-drawer state's home: a `ui` namespace (`namespacedStateTool`), NOT the board
- * recipe's `stateTool` — a node allows only one regular `stateTool`, and that one is already the
- * `board` recipe's `{ items, exiting }` (named `cards`). `{ board: { query: '', selectedId: null } }`
- * — `selectedId` is a sibling field in the SAME `board` namespace entry as `query` (both are
- * board-scoped ui state), not a second namespace. See `kanban-maps.ts`'s `UiState` doc comment for the
- * full mechanism writeup + why a plain `derivedTool`/`.view` `reads` CAN read it declaratively via
- * `ns.board.query`/`ns.board.selectedId`.
- */
+/** Name of the `ui` tool whose `ns.board` holds the filter `query` and the drawer `selectedId`. */
 const UI_NAMESPACE = 'ui';
 
-/**
- * The board recipe's own processor tool name (`${BOARD_NAME}Processor` — see `@rakenjs/app`'s
- * `board.ts`). A node also allows only one EVENT tool total (a harder ceiling than the state-tool
- * one — `instantiate.ts` throws unconditionally past one, since `eventTool` has no `append`/merge
- * unlike `processorTool`/`namespacedStateTool`), so `.on(...)`'s sugar (which creates a SECOND event
- * tool) can't be used here — the board recipe's `cardsEvents` tool is already the node's one event
- * tool. `set-query` is dispatched (and handled below) without its own declared `emits` entry; the
- * schema-validator's `unhandled-event`/`unknown-trigger` checks for that are warn-severity only (see
- * `@rakenjs/app`'s validate.ts), so this is a tolerated, documented gap — matching the codebase's own
- * standard (`createTestApp`'s `assertValid` defaults to `false`). The processor handler is appended to
- * the board's EXISTING processor tool by matching its name exactly, so `pipe()`'s same-name merge
- * (processorTool supports `append`) folds it in instead of erroring on a second processor.
- */
+/** Reuses the board recipe's processor name, so this example's handlers are appended to it. */
 const BOARD_PROCESSOR_NAME = `${BOARD_NAME}Processor`;
 
 /** Root app schema: `Kanban`. */
@@ -77,14 +57,14 @@ export function kanbanApp() {
     )
     .tool(
       // The full selected `Card` (or `null`) the drawer renders — resolves `ns.board.selectedId`
-      // against the board recipe's own `state.items` map. Reads BOTH `state.items` (so the derived
+      // against the board recipe's own `ns.cards.items` map. Reads BOTH `ns.cards.items` (so the derived
       // recomputes when the selected card itself is edited/removed, not just on selection change) and
       // `ns.board.selectedId` — same two-input-path shape `query` uses for its one input, extended to
       // two. A `selectedId` that no longer exists in `items` (e.g. the selected card was deleted)
       // resolves to `null` — the drawer closes itself rather than showing a stale/missing card.
       derivedTool({
         name: 'selectedCard',
-        inputs: ['state.items', 'ns.board.selectedId'],
+        inputs: [`ns.${BOARD_NAME}.items`, 'ns.board.selectedId'],
         compute: (i) => {
           const { items, selectedId } = i as { items?: Record<string, Card>; selectedId?: string | null };
           if (!selectedId) return null;
@@ -107,7 +87,7 @@ export function kanbanApp() {
           // after a snapshot restore into a fresh module and would overwrite a card), then adds it.
           'create-card': (ctx, payload) => {
             const { group, title } = payload as { group: string; title: string };
-            const items = ctx.state?.getField('items') as Record<string, Card> | undefined;
+            const items = ctx.ns(BOARD_NAME)?.getField('items') as Record<string, Card> | undefined;
             const id = nextId('card-new-', Object.keys(items ?? {}));
             const card: Card = { id, group, order: 0, title, labels: [], priority: 'med' };
             ctx.events.dispatch({ type: 'cards:add', payload: card });
@@ -115,7 +95,7 @@ export function kanbanApp() {
           // Exit finished: hard-delete ONLY a card that is actually leaving. `transitionend` bubbles and
           // also fires for hover/drag-lift transitions, so a stray `card-exited` must not delete a card.
           'finish-card-exit': (ctx, payload) => {
-            const leaving = ctx.state?.getField('exiting') as readonly string[] | undefined;
+            const leaving = ctx.ns(BOARD_NAME)?.getField('exiting') as readonly string[] | undefined;
             if (leaving?.includes(payload as string)) ctx.events.dispatch({ type: 'cards:dropExited', payload });
           },
         },
@@ -138,11 +118,7 @@ export function kanbanApp() {
     )
     .view('Board', {
       // Reads `derived.query`/`derived.selectedCard` (both `derivedTool`s above, themselves reading
-      // `ns.board.*`) rather than the namespaced path directly: `NodePath<M>`'s typed checker has no
-      // `ns.*` member yet, and mixing an `asPath(...)` escape-hatch entry into a `reads` array breaks
-      // `InputsObjectM`'s last-segment key inference for ALL entries (a real friction point found while
-      // wiring this up — `LastSegment<DynamicPath>` doesn't reduce to a literal key). Routing through a
-      // named `derivedTool` keeps every `reads` entry a checked literal path.
+      // `ns.*`) — the view's five inputs are all `derived.*` paths, each a checked literal path.
       reads: [
         'derived.cardsByGroup',
         'derived.cardsCounts',

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createTestApp, renderApp, createJsonRenderHook } from '@rakenjs/app';
+import { createTestApp, renderApp, createJsonRenderHook, verifyNodeMap } from '@rakenjs/app';
 
 import { kanbanApp } from '../app-schema';
-import { COLUMNS, INITIAL_CARDS, boardViewModel } from '../kanban-maps';
+import { COLUMNS, INITIAL_CARDS, boardViewModel, kanbanMap } from '../kanban-maps';
 import type { Card, CardsState } from '../kanban-maps';
 
 function app() {
@@ -12,7 +12,7 @@ function app() {
 const byGroup = (t: ReturnType<typeof app>) => t.derived<Record<string, readonly Card[]>>('cardsByGroup')!;
 const counts = (t: ReturnType<typeof app>) => t.derived<Record<string, number>>('cardsCounts')!;
 const exiting = (t: ReturnType<typeof app>) => t.derived<readonly string[]>('cardsExiting')!;
-const items = (t: ReturnType<typeof app>) => t.field<Record<string, Card>>('items')!;
+const items = (t: ReturnType<typeof app>) => t.ns<CardsState>('cards')!.items;
 /** Column list, defaulting to `[]` — `byGroup`'s index signature is possibly-undefined under strict mode. */
 const column = (t: ReturnType<typeof app>, id: string): readonly Card[] => byGroup(t)[id] ?? [];
 
@@ -288,9 +288,12 @@ describe('kanbanApp — Board view-model shape', () => {
     const t = app();
     // The view reads/maps are exercised at runtime by a renderer; drive the state and confirm the
     // node exposes the CardsState shape the view derives its props from.
-    const state = t.state<CardsState>();
+    const state = t.ns<CardsState>('cards');
     expect(state?.items['card-1']).toBeTruthy();
     expect(state?.exiting).toEqual([]);
+    expect(kanbanMap).toHaveProperty('namespaces.cards', expect.any(Object));
+    expect(kanbanMap).toHaveProperty('namespaces.board', expect.any(Object));
+    expect(verifyNodeMap(kanbanMap, t.root).ok).toBe(true);
     t.dispose();
   });
 });

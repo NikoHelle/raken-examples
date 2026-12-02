@@ -4,11 +4,14 @@
  *
  * The board itself is a `board<Card>({ name: 'cards', … })` recipe (`@rakenjs/app`) consumed by
  * `app-schema.ts` via `.tools(board(...))`. Because a recipe adds `state`/`derived`/`events` tools
- * OUTSIDE the node map, `kanbanMap` below MIRRORS the recipe's output names exactly (state
- * `{items,exiting}`; derived `cardsByGroup`/`cardsCounts`/`cardsExiting`; the six board events) — a
- * type contract only (see `@rakenjs/app`'s `docs/AI-README.md` §"Typing a `.view` against a recipe's
- * output"). The recipe supplies the real runtime tools; this map lets `createApp(...).view(...)`
- * type-check against them. **Keep the names in sync with the `board` recipe.**
+ * OUTSIDE the node map, `kanbanMap` below MIRRORS their output names (a type contract only; see
+ * `@rakenjs/app`'s `docs/AI-README.md` §"Typing a `.view` against a recipe's output"):
+ * - the board recipe owns `ns.cards` (`{items,exiting}`), the derived `cardsByGroup`/`cardsCounts`/
+ *   `cardsExiting` and the six board events;
+ * - the namespaced-state tool named `ui` (added in app-schema.ts) owns `ns.board` (`{query,selectedId}`).
+ *
+ * The tools supply the real runtime state; this map lets `createApp(...).view(...)` type-check against
+ * it. **Keep the names in sync with the `board` recipe and the `ui` tool.**
  */
 import { defineNode, events } from '@rakenjs/app';
 import type { AppActionShape } from '@rakenjs/app';
@@ -94,17 +97,12 @@ type CardsEvents = {
 };
 
 /**
- * State shape of the `ui` namespace (a `namespacedStateTool`, added in app-schema.ts) — a SEPARATE
- * state slot from the `board` recipe's singleton `stateTool` (`{ items, exiting }`, named `cards`). A
- * node allows only one regular `stateTool`, so demo-local UI state (the filter `query`, and now the
- * detail-drawer's `selectedId`) lives in its own `ui` namespace instead, read declaratively via the
- * `ns.<namespace>.<field>` dotted path (NOT `state.ui.board.query` — the resolver's `state.` prefix
- * always targets the singleton state tool; `ns.` is the separate namespaced path — see
- * `@rakenjs/app`'s `tools/derived/index.ts` `resolvePathValue`). Confirmed by a throwaway
- * `createTestApp` spike (deleted) that both a `derivedTool` (`inputs`) and a `.view` (`reads`) can
- * read `ns.board.query` while the `cards` stateTool keeps working untouched. `selectedId` follows the
- * exact same mechanism, in the same `board` namespace entry (a sibling field, not a second namespace —
- * both `query` and `selectedId` are board-scoped ui state).
+ * State shape of the `board` namespace of the `ui` tool (a `namespacedStateTool`, added in
+ * app-schema.ts) — demo-local UI state (the filter `query`, and the detail-drawer's `selectedId`),
+ * separate from the board recipe's own `cards` namespace (`{ items, exiting }`). The node has no
+ * primary state; both are read declaratively via the `ns.<namespace>.<field>` dotted path (see
+ * `@rakenjs/app`'s `tools/derived/index.ts` `resolvePathValue`). `selectedId` is a sibling field of
+ * `query` in the same `board` namespace entry (both are board-scoped ui state).
  */
 export type UiState = {
   readonly board: { readonly query: string; readonly selectedId: string | null };
@@ -135,7 +133,10 @@ void checkKanbanActionSatisfiesAppActionShape;
  * app-schema.ts) plus the `Board` view's own prop contract.
  */
 export const kanbanMap = defineNode({
-  state: { items: {} as Record<string, Card>, exiting: [] as readonly string[] },
+  namespaces: {
+    cards: { items: {} as Record<string, Card>, exiting: [] as readonly string[] },
+    board: { query: '' as string, selectedId: null as string | null },
+  },
   derived: {
     cardsByGroup: {} as Record<string, readonly Card[]>,
     cardsCounts: {} as Record<string, number>,
@@ -145,7 +146,7 @@ export const kanbanMap = defineNode({
     // deriveds above.
     query: '' as string,
     // Mirrors the `selectedCard` derivedTool added in app-schema.ts (reads `ns.board.selectedId` off
-    // the `ui` namespaced-state tool, resolved against `state.items`) — a type-contract entry only.
+    // the `ui` namespaced-state tool, resolved against `ns.cards.items`) — a type-contract entry only.
     selectedCard: null as Card | null,
   },
   events: events<CardsEvents>(),
@@ -161,10 +162,11 @@ export function cardMatchesQuery(title: string, query: string): boolean {
 }
 
 /**
- * Builds this demo's `Board` view-model from the board recipe's three deriveds plus the `ui` namespace's
- * `query`/`selectedCard`: one {@link ColumnVM} per fixed column (in `COLUMNS` order), each card
- * annotated with an `exiting` flag (cross-referenced from `cardsExiting`) and a `matches` flag (title
- * vs. `query`, case-insensitive; empty query → every card matches). `query` defaults to `''` and
+ * Builds this demo's `Board` view-model from the board recipe's three derived values plus the
+ * derived `query` and `selectedCard`: one {@link ColumnVM} per fixed column (in `COLUMNS` order),
+ * each card annotated with an `exiting` flag (cross-referenced from `cardsExiting`) and a
+ * `matches` flag (title vs. `query`, case-insensitive; empty query → every card matches). `query`
+ * defaults to `''` and
  * `selectedCard` defaults to `null` so callers/tests that don't thread them through (pre-filter/
  * pre-drawer-increment call sites) keep seeing the pre-increment behavior (`matches: true` everywhere;
  * drawer closed).
