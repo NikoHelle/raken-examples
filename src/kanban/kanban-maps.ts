@@ -3,19 +3,20 @@
  * example (spec Unit D). Renderer-agnostic: nothing here imports `@rakenjs/ui` or any renderer.
  *
  * The board itself is a `board<Card>({ name: 'cards', … })` recipe (`@rakenjs/app`) consumed by
- * `app-schema.ts` via `.tools(board(...))`. Because a recipe adds `state`/`derived`/`events` tools
- * OUTSIDE the node map, `kanbanMap` below MIRRORS their output names (a type contract only; see
- * `@rakenjs/app`'s `docs/AI-README.md` §"Typing a `.view` against a recipe's output"):
- * - the board recipe owns `ns.cards` (`{items,exiting}`), the derived `cardsByGroup`/`cardsCounts`/
- *   `cardsExiting` and the six board events;
+ * `app-schema.ts` via `.tools(board(...))`. A recipe adds its tools outside the node map, so
+ * `kanbanMap` below takes the recipe's own fragment, `board.shape('cards', {} as Card)` (see
+ * `@rakenjs/app`'s `docs/AI-README.md` §"Typing a `.view` against a recipe's output"), and adds this
+ * app's entries to it:
+ * - the board fragment declares `ns.cards` (`{items,exiting}`), the derived `cardsByGroup`/`cardsCounts`/
+ *   `cardsExiting` and the six `cards:*` events;
  * - the namespaced-state tool named `ui` (added in app-schema.ts) owns `ns.board` (`{query,selectedId}`).
  *
  * The tools supply the real runtime state; this map lets `createApp(...).view(...)` type-check against
- * it. **Keep the names in sync with the `board` recipe and the `ui` tool.**
+ * it. **Keep the `ui` names in sync with the tool in app-schema.ts.**
  */
-import { defineNode, events } from '@rakenjs/app';
+import { board, defineNode, events } from '@rakenjs/app';
 import type { AppActionShape } from '@rakenjs/app';
-import type { BoardItem } from '@rakenjs/app';
+import type { BoardItem, BoardState } from '@rakenjs/app';
 
 export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type ColumnId = (typeof COLUMNS)[number];
@@ -38,11 +39,8 @@ export const INITIAL_CARDS: readonly Card[] = [
   { id: 'card-5', group: 'done', order: 0, title: 'Kanban spec', labels: ['docs'], priority: 'low' },
 ];
 
-/** State produced by the `board<Card>({ name: 'cards' })` recipe — a type-contract mirror. */
-export type CardsState = {
-  readonly items: Record<string, Card>;
-  readonly exiting: readonly string[];
-};
+/** State produced by the `board<Card>({ name: 'cards' })` recipe. */
+export type CardsState = BoardState<Card>;
 
 /** A single card, view-model shaped: `board`'s raw `Card` plus `exiting`/`matches` flags for the renderer. */
 export type CardVM = Card & { readonly exiting: boolean; readonly matches: boolean };
@@ -72,19 +70,9 @@ export const COLUMN_TITLES: Record<ColumnId, string> = {
 };
 
 /**
- * Payload map mirroring the `board<Card>({ name: 'cards' })` recipe's six emitted events
- * (`${name}:${op}`, e.g. `cards:add`) — see `@rakenjs/app`'s `board.ts`/`boardActions`. Kept in sync
- * by name; the recipe is the runtime source of truth. Plus `set-query`, this app-def's own event for
- * the filter/search increment (see the `ui` namespaced-state block below for why it isn't a `cards:*`
- * board event).
+ * This app-def's own events. The six `cards:*` board events come from the board fragment in `kanbanMap`.
  */
-type CardsEvents = {
-  'cards:add': Card;
-  'cards:update': { id: string; patch: Partial<Omit<Card, 'id'>> };
-  'cards:move': { id: string; group: string; index: number };
-  'cards:reorder': { id: string; index: number };
-  'cards:remove': string;
-  'cards:dropExited': string;
+type AppEvents = {
   'set-query': string;
   // `add-card` maps here; the handler mints the card id from state, then dispatches `cards:add`.
   'create-card': { group: string; title: string };
@@ -128,28 +116,23 @@ function checkKanbanActionSatisfiesAppActionShape(action: KanbanAction): void {
 void checkKanbanActionSatisfiesAppActionShape;
 
 /**
- * Root node map for `Kanban` — mirrors the `board<Card>({ name: 'cards' })` recipe's state/derived/
- * events (type contract only; the recipe supplies the real tools via `.tools(board(...))` in
- * app-schema.ts) plus the `Board` view's own prop contract.
+ * Root node map for `Kanban`: the `board<Card>({ name: 'cards' })` recipe's own fragment (the recipe
+ * supplies the real tools via `.tools(board(...))` in app-schema.ts) merged with this app's `ui`
+ * namespace, its two derived values, its events and the `Board` view's prop contract.
  */
-export const kanbanMap = defineNode({
+export const kanbanMap = defineNode(board.shape('cards', {} as Card), {
   namespaces: {
-    cards: { items: {} as Record<string, Card>, exiting: [] as readonly string[] },
     board: { query: '' as string, selectedId: null as string | null },
   },
   derived: {
-    cardsByGroup: {} as Record<string, readonly Card[]>,
-    cardsCounts: {} as Record<string, number>,
-    cardsExiting: [] as readonly string[],
-    // Mirrors the `query` derivedTool added in app-schema.ts (reads `ns.board.query` off the `ui`
-    // namespaced-state tool) — a type-contract entry only, same convention as the board recipe's own
-    // deriveds above.
+    // The `query` derivedTool added in app-schema.ts (reads `ns.board.query` off the `ui`
+    // namespaced-state tool).
     query: '' as string,
-    // Mirrors the `selectedCard` derivedTool added in app-schema.ts (reads `ns.board.selectedId` off
-    // the `ui` namespaced-state tool, resolved against `ns.cards.items`) — a type-contract entry only.
+    // The `selectedCard` derivedTool added in app-schema.ts (reads `ns.board.selectedId` off
+    // the `ui` namespaced-state tool, resolved against `ns.cards.items`).
     selectedCard: null as Card | null,
   },
-  events: events<CardsEvents>(),
+  events: events<AppEvents>(),
   views: {
     Board: {} as BoardVM,
   },
