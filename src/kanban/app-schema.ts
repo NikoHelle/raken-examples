@@ -6,9 +6,10 @@
  * (the final increment per the spec — labels/priority display + the drawer itself are the
  * playground's job; this schema only tracks WHICH card is selected).
  *
- * `.tools([...board({ name: 'cards', … }), namespacedStateTool(...)])` supplies the real
- * state/events/derived tools; `kanbanMap` (kanban-maps.ts) only mirrors their names so `.view(...)`
- * type-checks against them (recipes add tools outside the node map — see `@rakenjs/app`'s
+ * `.tools([...board({ name: BOARD_NAME, … }), namespacedStateTool(...)])` installs the real
+ * state/events/derived tools. `kanbanMap` (kanban-maps.ts) gets the board's declarations from
+ * `board.shape(BOARD_NAME, …)` and declares this app's own entries, so `.view(...)` type-checks
+ * against both (recipes add tools outside the node map — see `@rakenjs/app`'s
  * `docs/AI-README.md` §"Typing a `.view` against a recipe's output"). No `.state(...)` call here: the
  * node has no primary state. The board recipe's data is the `ns.cards` namespace (`{ items, exiting }`,
  * seeded from `initial`).
@@ -17,15 +18,12 @@
  * `ui` namespaced-state tool — see the `UI_NAMESPACE` doc comment below.
  */
 import { createApp, actionShape, board, boardActions, namespacedStateTool, derivedTool, processorTool } from '@rakenjs/app';
-import { kanbanMap, boardViewModel, COLUMNS, INITIAL_CARDS } from './kanban-maps.js';
+import { kanbanMap, boardViewModel, BOARD_NAME, COLUMNS, INITIAL_CARDS } from './kanban-maps.js';
 import type { Card, KanbanAction } from './kanban-maps.js';
 import { nextId } from '../next-id.js';
 
 export type { Card, ColumnId, Priority, CardVM, ColumnVM, BoardVM, CardsState, KanbanAction } from './kanban-maps.js';
-export { COLUMNS, COLUMN_TITLES, INITIAL_CARDS, kanbanMap, boardViewModel } from './kanban-maps.js';
-
-/** Board name used for the `board<Card>` recipe — event types are `cards:add`, `cards:move`, etc. */
-export const BOARD_NAME = 'cards';
+export { BOARD_NAME, COLUMNS, COLUMN_TITLES, INITIAL_CARDS, kanbanMap, boardViewModel } from './kanban-maps.js';
 
 /** Re-exported action builders for the `cards` board — convenient for tests/playgrounds. */
 export const cardsActions = boardActions<Card>(BOARD_NAME);

@@ -4,7 +4,7 @@
  *
  * The board itself is a `board<Card>({ name: 'cards', … })` recipe (`@rakenjs/app`) consumed by
  * `app-schema.ts` via `.tools(board(...))`. A recipe adds its tools outside the node map, so
- * `kanbanMap` below takes the recipe's own fragment, `board.shape('cards', {} as Card)` (see
+ * `kanbanMap` below takes the recipe's own fragment, `board.shape(BOARD_NAME, {} as Card)` (see
  * `@rakenjs/app`'s `docs/AI-README.md` §"Typing a `.view` against a recipe's output"), and adds this
  * app's entries to it:
  * - the board fragment declares `ns.cards` (`{items,exiting}`), the derived `cardsByGroup`/`cardsCounts`/
@@ -17,6 +17,12 @@
 import { board, defineNode, events } from '@rakenjs/app';
 import type { AppActionShape } from '@rakenjs/app';
 import type { BoardItem, BoardState } from '@rakenjs/app';
+
+/**
+ * Board name used for the `board<Card>` recipe and for its map fragment, so the two cannot drift. Event types
+ * are `cards:add`, `cards:move`, etc.
+ */
+export const BOARD_NAME = 'cards';
 
 export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type ColumnId = (typeof COLUMNS)[number];
@@ -117,10 +123,10 @@ void checkKanbanActionSatisfiesAppActionShape;
 
 /**
  * Root node map for `Kanban`: the `board<Card>({ name: 'cards' })` recipe's own fragment (the recipe
- * supplies the real tools via `.tools(board(...))` in app-schema.ts) merged with this app's `ui`
- * namespace, its two derived values, its events and the `Board` view's prop contract.
+ * supplies the real tools via `.tools(board(...))` in app-schema.ts) merged with the `board`
+ * namespace supplied by the `ui` tool, this app's two derived values, its events and the `Board` view's prop contract.
  */
-export const kanbanMap = defineNode(board.shape('cards', {} as Card), {
+export const kanbanMap = defineNode(board.shape(BOARD_NAME, {} as Card), {
   namespaces: {
     board: { query: '' as string, selectedId: null as string | null },
   },
